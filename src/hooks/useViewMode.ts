@@ -3,9 +3,9 @@ import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { MOBILE_VIEWPORT_QUERY, subscribeMediaQuery } from "@/utils/mediaQuery";
 import { isNodeViewMode, type NodeViewMode } from "@/utils/themeSettings";
 
-// Legacy keys retained so session view-mode overrides survive the rename.
-const DESKTOP_OVERRIDE_KEY = "komaritheme:node-view-mode-session:desktop";
-const MOBILE_OVERRIDE_KEY = "komaritheme:node-view-mode-session:mobile";
+// 视图选择是本机持久偏好：桌面与移动各存一份，关标签页、新开标签页、重启浏览器后都保留。
+const DESKTOP_OVERRIDE_KEY = "cfsm-luminalite:node-view-mode:desktop";
+const MOBILE_OVERRIDE_KEY = "cfsm-luminalite:node-view-mode:mobile";
 export const MOBILE_VIEW_MODE_QUERY = MOBILE_VIEWPORT_QUERY;
 // 快捷切换按钮的循环顺序：大卡 → 小卡 → 迷你 → 列表 → 大卡……
 const VIEW_MODE_CYCLE: readonly NodeViewMode[] = ["large", "compact", "mini", "list"];
@@ -27,6 +27,33 @@ export function getNextViewMode(mode: NodeViewMode, device: ViewModeDevice): Nod
   return cycle[(cycle.indexOf(normalized) + 1) % cycle.length] ?? cycle[0];
 }
 
+export function getViewModeStorageKey(device: ViewModeDevice): string {
+  return device === "mobile" ? MOBILE_OVERRIDE_KEY : DESKTOP_OVERRIDE_KEY;
+}
+
+/** 本机保存的视图选择；null 表示没存过（或存储不可用），视图交给主题默认值决定。 */
+export function readStoredViewMode(device: ViewModeDevice): NodeViewMode | null {
+  try {
+    const value = window.localStorage.getItem(getViewModeStorageKey(device));
+    if (value == null) return null;
+    // 未知旧值回退到小卡，并在下次切换时被正常覆盖。
+    return isNodeViewMode(value) ? value : "compact";
+  } catch {
+    return null;
+  }
+}
+
+/** 传 null 表示清掉本机值，重新跟随主题默认视图。 */
+export function writeStoredViewMode(device: ViewModeDevice, value: NodeViewMode | null): void {
+  try {
+    const key = getViewModeStorageKey(device);
+    if (value == null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // localStorage 不可用（隐私模式、配额用尽）时，只保留内存里的行为。
+  }
+}
+
 interface ViewModeState {
   device: ViewModeDevice;
   override: NodeViewMode | null;
@@ -40,33 +67,6 @@ let snapshot: ViewModeState = {
   override: null,
 };
 
-function readOverride(key: string): NodeViewMode | null {
-  try {
-    const value = sessionStorage.getItem(key);
-    if (value == null) return null;
-    // 未知旧值回退到小卡，并在下次切换时被正常覆盖。
-    return isNodeViewMode(value) ? value : "compact";
-  } catch {
-    return null;
-  }
-}
-
-function writeOverride(key: string, value: NodeViewMode) {
-  try {
-    sessionStorage.setItem(key, value);
-  } catch {
-    // session storage 不可用时，保留内存里的行为。
-  }
-}
-
-function clearOverride(key: string) {
-  try {
-    sessionStorage.removeItem(key);
-  } catch {
-    // session storage 不可用时没什么可清的。
-  }
-}
-
 function getMediaQuery() {
   if (typeof window === "undefined" || !window.matchMedia) return null;
   mediaQuery ??= window.matchMedia(MOBILE_VIEWPORT_QUERY);
@@ -77,15 +77,11 @@ function getDevice(): ViewModeState["device"] {
   return getMediaQuery()?.matches ? "mobile" : "desktop";
 }
 
-function getOverrideKey(device: ViewModeState["device"]) {
-  return device === "mobile" ? MOBILE_OVERRIDE_KEY : DESKTOP_OVERRIDE_KEY;
-}
-
 function readSnapshot(): ViewModeState {
   const device = getDevice();
   return {
     device,
-    override: readOverride(getOverrideKey(device)),
+    override: readStoredViewMode(device),
   };
 }
 
@@ -135,9 +131,9 @@ function clearMediaSubscription() {
   subscribedMediaQuery = null;
 }
 
-// override 存 sessionStorage(按标签页隔离),storage 事件只覆盖共享同一 session 的
-// window.open/iframe 场景,普通独立标签页之间不同步。整个模块只注册一次(在第一个
-// 订阅者时),所有消费者共享同一份全局状态,否则 N 个组件会装 N 个一样的 listener。
+// override 存 localStorage，storage 事件让所有打开的标签页实时跟随；写入失败时退回内存状态。
+// 整个模块只注册一次(在第一个订阅者时),所有消费者共享同一份全局状态,否则 N 个组件会装
+// N 个一样的 listener。
 const handleStorage = (event: StorageEvent) => {
   if (event.key === DESKTOP_OVERRIDE_KEY || event.key === MOBILE_OVERRIDE_KEY) {
     refreshSnapshot();
@@ -189,14 +185,9 @@ export function useViewMode() {
 
   const setMode = useCallback(
     (next: NodeViewMode) => {
-      const key = getOverrideKey(state.device);
-      // 选中当前主题默认值时，清掉 session override 重新跟随默认值，而不是钉一个
+      // 选中当前主题默认值时，清掉本机 override 重新跟随默认值，而不是钉一个
       // 永远去不掉的 override（那样还会让未来的默认值变化无法生效）。
-      if (next === defaultMode) {
-        clearOverride(key);
-      } else {
-        writeOverride(key, next);
-      }
+      writeStoredViewMode(state.device, next === defaultMode ? null : next);
       refreshSnapshot();
       emit();
     },
@@ -217,7 +208,7 @@ export function useViewMode() {
 }
 
 // 给用不了 hook 的场景做非响应式读取（如 class ErrorBoundary 的诊断）。返回
-// device + 任意 session override；不含主题默认值，因为解析它需要 themeSettings（一个
+// device + 任意本机 override；不含主题默认值，因为解析它需要 themeSettings（一个
 // hook），但 device + override 在常见情况下已能区分 compact 和 large。
 export function readViewModeHint(): string {
   try {

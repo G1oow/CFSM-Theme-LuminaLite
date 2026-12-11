@@ -162,7 +162,7 @@ export function FloatingControls({
         priority: 1,
         icon: VIEW_MODE_META[nextMode].icon,
         label: t("切换卡片视图"),
-        title: t("临时切换到{view}", { view: t(VIEW_MODE_META[nextMode].label) }),
+        title: t("切换到{view}", { view: t(VIEW_MODE_META[nextMode].label) }),
         active: isReducedView,
         pressed: isReducedView,
         onSelect: toggleMode,
