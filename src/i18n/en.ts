@@ -98,7 +98,7 @@ export const EN: Record<string, string> = {
   "切换外观风格": "Switch appearance",
   "外观：{from} → {to}": "Appearance: {from} → {to}",
   "切换卡片视图": "Switch card view",
-  "临时切换到{view}": "Temporarily switch to {view}",
+  "切换到{view}": "Switch to {view}",
   "隐藏价格与资产": "Hide prices and assets",
   "显示价格与资产": "Show prices and assets",
   "临时隐藏价格与资产": "Temporarily hide prices and assets",

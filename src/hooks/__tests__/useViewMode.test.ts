@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   getNextViewMode,
+  getViewModeStorageKey,
   MOBILE_VIEW_MODE_QUERY,
   normalizeViewModeForDevice,
+  readStoredViewMode,
+  writeStoredViewMode,
 } from "@/hooks/useViewMode";
 
 describe("view mode device contracts", () => {
@@ -24,5 +28,40 @@ describe("view mode device contracts", () => {
     expect(getNextViewMode("compact", "mobile")).toBe("mini");
     expect(getNextViewMode("mini", "mobile")).toBe("large");
     expect(getNextViewMode("list", "mobile")).toBe("mini");
+  });
+});
+
+describe("view mode persistence", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("keeps the chosen view in this browser instead of the tab session", () => {
+    writeStoredViewMode("desktop", "compact");
+
+    expect(getViewModeStorageKey("desktop")).toBe("cfsm-luminalite:node-view-mode:desktop");
+    expect(window.localStorage.getItem("cfsm-luminalite:node-view-mode:desktop")).toBe("compact");
+    expect(readStoredViewMode("desktop")).toBe("compact");
+  });
+
+  it("stores the desktop and mobile choices separately", () => {
+    writeStoredViewMode("desktop", "list");
+
+    expect(readStoredViewMode("desktop")).toBe("list");
+    expect(readStoredViewMode("mobile")).toBeNull();
+  });
+
+  it("clears the stored choice when asked to follow the theme default again", () => {
+    writeStoredViewMode("mobile", "mini");
+    writeStoredViewMode("mobile", null);
+
+    expect(window.localStorage.getItem("cfsm-luminalite:node-view-mode:mobile")).toBeNull();
+    expect(readStoredViewMode("mobile")).toBeNull();
+  });
+
+  it("falls back to the compact view for a retired value", () => {
+    window.localStorage.setItem("cfsm-luminalite:node-view-mode:desktop", "retired-view");
+
+    expect(readStoredViewMode("desktop")).toBe("compact");
   });
 });
